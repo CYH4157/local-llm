@@ -39,6 +39,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 load_dotenv(os.environ.get("BOT_ENV_FILE") or os.path.join(BASE_DIR, ".env"), override=True)
 
 import agent  # noqa: E402
+import gateway_models  # noqa: E402
 import llm_client  # noqa: E402
 import mcp_client  # noqa: E402
 import office_gen  # noqa: E402
@@ -199,6 +200,7 @@ def get_weather(location: str, days: int = 3) -> str:
 
 
 BUILTIN_TOOLS: agent.Builtin = {
+    **gateway_models.TOOL,
     "get_weather": (
         {"type": "function", "function": {
             "name": "get_weather",
@@ -463,7 +465,7 @@ HELP_TEXT = """**📖 使用說明**
 • `!word 報告 <主題>`：課堂報告 .docx
 • `!word <需求>`：一般文件 .docx
 • `!excel <需求>`：Excel 表格 .xlsx（可含公式）
-• `!models`：列出可用的模型
+• `!models`：列出可用的模型；也可以直接問，例如「國網哪些模型可以看圖」
 • `!model <名稱>`：切換模型（本次執行有效）；`!model` 看目前、`!model auto` 回預設
 • `!reset`：清空這個頻道的記憶
 
@@ -509,7 +511,8 @@ async def cmd_tools(channel):
     if not agent.tools_supported():
         await channel.send("⚠️ 目前的模型服務不支援工具呼叫（tools 參數被拒絕），只能一般聊天。")
         return
-    lines = ["**🔧 可用工具**", "✅ `web_search`：內建網路搜尋", "✅ `get_weather`：內建天氣（Open-Meteo）"] \
+    lines = ["**🔧 可用工具**", "✅ `web_search`：內建網路搜尋", "✅ `get_weather`：內建天氣（Open-Meteo）",
+             "✅ `list_gateway_models`：國網目前有哪些模型、哪些能看圖"] \
         + mcp.status_lines()
     n = len(BUILTIN_TOOLS) + len(mcp.openai_tools())
     text = "\n".join(lines) + f"\n\n共 {n} 個工具，模型會自己決定要不要用。設定檔：`mcp_servers.json`"
