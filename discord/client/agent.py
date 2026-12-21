@@ -7,6 +7,7 @@ agent.py — 工具呼叫迴圈：模型要用工具 → bot 執行（內建工�
 import asyncio
 import json
 import os
+import re
 from typing import Awaitable, Callable
 
 import llm_client
@@ -18,6 +19,10 @@ TOOL_RESULT_MAX_CHARS = int(os.getenv("TOOL_RESULT_MAX_CHARS", "12000"))
 Builtin = dict[str, tuple[dict, Callable[..., str]]]
 
 _tools_supported = True
+
+FINISH_PROMPT = "工具次數已用完，不能再呼叫工具。請直接用目前查到的資料，以文字完整回答我原本的問題；查不到的部分就說查不到。"
+# 模型沒工具可用卻硬要呼叫時，會把呼叫標記當成文字吐出來（各家格式不同）
+_RAW_CALL_RE = re.compile(r"<\|(?:open|start|tool_call\w*)\|>|<(?:\w+:)?(?:function_calls|tool_call|invoke)\b")
 
 
 def tools_supported() -> bool:
@@ -67,6 +72,8 @@ async def run(messages: list[dict], mcp=None, builtins: Builtin | None = None,
         if late and round_ < limit:
             msgs.append({"role": "user", "content": "時間到了，不能再使用工具。請根據目前的結果直接收尾回答。"})
             limit = round_   # 只再問一次
+        elif round_ == limit and round_ > 0 and use_tools and _tools_supported:
+            msgs.append({"role": "user", "content": FINISH_PROMPT})
         try:
             msg = await asyncio.to_thread(llm_client.chat_message, msgs, tools=tools or None)
         except llm_client.ToolsUnsupported as e:
@@ -76,7 +83,16 @@ async def run(messages: list[dict], mcp=None, builtins: Builtin | None = None,
 
         calls = msg.get("tool_calls") or []
         if not calls:
-            return llm_client.clean(msg.get("content"))
+            text = llm_client.clean(msg.get("content"))
+            if text and not _RAW_CALL_RE.search(text):
+                return text
+            # 空白或漏出工具標記：不要貼給使用者，明確要求後再問一次
+            msg = await asyncio.to_thread(llm_client.chat_message,
+                                          msgs + [{"role": "user", "content": FINISH_PROMPT}])
+            text = llm_client.clean(msg.get("content"))
+            if text and not _RAW_CALL_RE.search(text):
+                return text
+            return "（這次沒有整理出答案，請再問一次或換個問法）"
 
         # 把模型這一步原樣放回對話（Kimi 等思考模型需要保留 reasoning_content 才能接續）
         assistant = {"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls}
