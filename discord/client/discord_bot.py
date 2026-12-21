@@ -26,6 +26,7 @@ import functools
 import io
 import json
 import os
+import re
 import time
 from datetime import datetime, timedelta, timezone
 
@@ -79,17 +80,46 @@ if not TOKEN or TOKEN.startswith("貼上"):
     raise SystemExit("請先在 .env 填入 DISCORD_BOT_TOKEN")
 
 # --- 簡轉繁（Qwen 偶爾會冒出簡體字）----------------------------------------
-_cc = None
+_cc = _t2s = None
 if TO_TRADITIONAL:
     try:
         from opencc import OpenCC
         _cc = OpenCC("s2tw")   # 簡體 → 台灣繁體字形（不轉用語，避免「研究程序」被改成「研究程式」）
+        _t2s = OpenCC("t2s")
     except Exception as e:  # noqa: BLE001
         print(f"[警告] OpenCC 載入失敗，不做簡轉繁：{e}")
 
 
+def _only_simplified(c: str) -> bool:
+    """繁體字集（Big5）沒有的漢字，視為簡體字。"""
+    if not "\u4e00" <= c <= "\u9fff":
+        return False
+    try:
+        c.encode("cp950")
+        return False
+    except UnicodeEncodeError:
+        return True
+
+
+def _tw_clause(s: str, simplified_text: bool) -> str:
+    has_simp = any(map(_only_simplified, s))
+    if _t2s.convert(s) == s:         # 句中沒有繁體字：簡體句子，依詞語整句轉
+        return _cc.convert(s) if has_simp or simplified_text else s
+    if not has_simp:                 # 正確的繁體句子
+        return s
+    conv = _cc.convert(s)            # 繁體夾雜個別簡體字：只換那幾個字
+    if len(conv) != len(s):
+        return conv
+    return "".join(b if _only_simplified(a) else a for a, b in zip(s, conv))
+
+
 def tw(text: str) -> str:
-    return _cc.convert(text) if (_cc and text) else text
+    """簡轉繁。繁體句子原樣保留：整段丟給 OpenCC 會把正確的「干擾」改成「幹擾」。"""
+    if not (_cc and _t2s and text):
+        return text
+    # 整段都是簡體時，「然后，」這種看不出簡繁的短句也要轉
+    simplified_text = any(map(_only_simplified, text)) and _t2s.convert(text) == text
+    return "".join(_tw_clause(p, simplified_text) for p in re.split(r"([，。！？；：、\s])", text))
 
 
 def tw_obj(obj):
@@ -816,6 +846,14 @@ async def cmd_skills(message: discord.Message, arg: str):
         await channel.send(part)
 
 
+async def mark_seen(message: discord.Message):
+    """收到要處理的訊息時加 👀，讓使用者知道 bot 看到了；沒權限或訊息被刪就算了，不影響回答。"""
+    try:
+        await message.add_reaction("👀")
+    except discord.DiscordException as e:
+        print(f"[反應] 加 👀 失敗：{type(e).__name__}")
+
+
 @client.event
 async def on_message(message: discord.Message):
     if message.author.bot:
@@ -855,13 +893,16 @@ async def on_message(message: discord.Message):
         await cmd_model(message.channel, arg)
         return
     if cmd == "!ppt" and PPT_MODE == "code" and ENABLE_TOOLS:
+        await mark_seen(message)
         await cmd_slides(message, arg)
         return
     if cmd in ("!ppt", "!word", "!excel"):
+        await mark_seen(message)
         await cmd_generate(message, cmd[1:], arg)
         return
     if cmd == "!web":
         if arg:
+            await mark_seen(message)
             await cmd_chat(message, arg, do_web=True)
         return
 
@@ -870,6 +911,7 @@ async def on_message(message: discord.Message):
         or message.channel.id == ALLOWED_CHANNEL_ID
     has_image = any(a.filename.lower().endswith(IMAGE_EXT) for a in message.attachments)
     if should_reply and (content or has_image) and not content.startswith("!"):
+        await mark_seen(message)
         await cmd_chat(message, content, do_web=False)
 
 
