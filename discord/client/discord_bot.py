@@ -141,15 +141,25 @@ def _google_search(query: str, n: int = 5) -> str:
 
 
 def _ddg_search(query: str, n: int = 5) -> str:
-    """DuckDuckGo 搜尋（免申請，作為備援）。"""
+    """ddgs 免費搜尋（免申請，作為備援）。"""
     try:
         from ddgs import DDGS
     except ImportError:  # 舊版套件名
         from duckduckgo_search import DDGS  # type: ignore
-    lines = []
-    with DDGS() as ddgs:
-        for i, r in enumerate(ddgs.text(query, max_results=n), 1):
-            lines.append(f"[{i}] {r.get('title','')}\n{r.get('body','')}\n來源：{r.get('href','')}")
+    # 免費來源常被限流：先用目前最穩的 yahoo（失敗重試），最後才讓 ddgs 自己輪流試其他來源
+    results, err = [], None
+    for wait, backend in ((0, "yahoo"), (1, "yahoo"), (2, "yahoo"), (0, "auto")):
+        time.sleep(wait)
+        try:
+            results = list(DDGS(timeout=8).text(query, max_results=n, backend=backend))
+        except Exception as e:  # noqa: BLE001  ddgs 查無結果也會丟例外
+            err = e
+        if results:
+            break
+    if not results and err and "no results" not in str(err).lower():
+        raise err
+    lines = [f"[{i}] {r.get('title','')}\n{r.get('body','')}\n來源：{r.get('href','')}"
+             for i, r in enumerate(results, 1)]
     return "\n\n".join(lines) if lines else "（查無結果）"
 
 
