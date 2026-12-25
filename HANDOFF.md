@@ -1,17 +1,28 @@
 # Discord 多 Bot 部署交接
 
-> 更新日期：2026-12-22  
+> 更新日期：2026-12-25  
 > 狀態：PR #7 已合併；四 bot 第一階段部署流程（`deploy-all.sh`）已建好並更新文件，等使用者提供 4 支 bot 的 Discord token。  
 > 回覆與文件一律使用繁體中文（台灣用語）。
 
-## 0. 最新進度（2026-12-22，nchc-bot）
+## 0. 最新進度（2026-12-25，nchc-bot）
 
 - 已完成：
-  - 收到要處理的訊息（聊天、`!web`、`!ppt`、`!word`、`!excel`）先加 👀；加失敗不影響回答。
-  - 簡轉繁改為逐句判斷，繁體句子原樣保留，不再把「干擾」改成「幹擾」。
-- 已修改的檔案：`discord/client/discord_bot.py`（已部署到遠端並重啟，`nchc-bot` 上線正常）。
-- 下一步：合併 `discord-seen-reaction` 分支後，遠端 `~/local-llm` 同步到最新 `main`（遠端的 `discord_bot.py` 內容與此分支相同，尚未以 git 更新）。
-- 未解決：看不出簡繁的單獨短句（例如整則只有「然后」）不會轉換。
+  - 收到要處理的訊息先加 👀；簡轉繁改為逐句判斷（PR #9 已合併）。
+  - `discord/jobs/ai_digest.py`：每天早上把 3D 建模新知發到論壇「ai-新知」。最多 20 篇（論文 10、其他 10），每篇都要有公開原始碼和複現步驟，不合格不發。
+  - `discord/jobs/model_watch.py`：國網中心 gateway 有新模型時發通知。
+- 已修改的檔案：`discord/jobs/`（新增）、`.gitignore`、`HANDOFF.md`。
+- 遠端實際執行位置是 `~/ai-digest/` 和 `~/nchc-model-watch/`，由 cron 執行，不是 repo 裡的這一份；改了 repo 後要另外複製過去：
+
+```bash
+cp ~/local-llm/discord/jobs/ai_digest.py ~/ai-digest/
+cp ~/local-llm/discord/jobs/model_watch.py ~/nchc-model-watch/
+```
+
+- 執行時使用 `discord/client/.venv` 與 `discord/client/.env`；執行紀錄（`*.json`）留在各自資料夾，刪掉會重複發文。
+- 排程（遠端時區 Asia/Taipei）：晨報 `0,30 8 * * *`（8:30 是失敗時的重試），新模型 `7,37 * * * *`，都用 `flock` 避免重複執行。
+- 晨報試跑：`ai_digest.py --preview` 只印出來不發文；切換主題改 `TOPIC`（`"3d"` 或 `"ai"`）。
+- 下一步：遠端 `~/local-llm` 以 git 同步到最新 `main`（目前停在 PR #8，`discord_bot.py` 內容已是 PR #9 的版本）。
+- 未解決：看不出簡繁的單獨短句（例如整則只有「然后」）不會轉換；晨報的「可複現」依作者說明判斷，沒有實際執行專案。
 
 ## 1. 目標
 
