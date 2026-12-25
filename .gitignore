@@ -23,6 +23,9 @@ desktop.ini
 # === bot 產出 / 狀態 ===
 outputs/
 bot_state.json
+discord/jobs/*.json
+discord/jobs/.lock
+discord/jobs/preview/
 # MCP 工具的資料（長期記憶、下載的 arXiv 論文）
 discord/client/data/
 
